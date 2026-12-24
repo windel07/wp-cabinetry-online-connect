@@ -1,6 +1,6 @@
 # AGENTS.md: Cabinetry Online Connect
 
-Guide for AI agents and developers working on this WordPress plugin. Read it before changing code.
+Guide for AI agents and developers working on this WordPress plugin. Read it before changing code. Terms are defined in `GLOSSARY.md`; decisions are in `docs/adr/`.
 
 ## 1. Purpose
 
@@ -18,24 +18,34 @@ The site owner needs their own Cabinetry.Online manufacturer account. The plugin
 
 | Item | Value |
 |---|---|
-| Version | 1.0.0 |
-| Files | `cabinetry-online-connect.php` (all code), `AGENTS.md` (this file) |
-| Requires | WordPress 6.0+, PHP 7.4+ (declared minimums; tested only on PHP 8.3 with a current WordPress copy) |
-| Dependencies | None. No build step, no Composer, no JavaScript |
+| Version | 1.1.0. Set in the plugin header, `COC_VERSION` and `package.json` |
+| Requires | WordPress 6.6+ (the settings page build needs `react-jsx-runtime`), PHP 7.4+ |
+| Dependencies | No Composer. `@wordpress/scripts` builds the settings page; driver.js is bundled into it |
 | Prefix | `coc_` for functions, `COC_` for constants, `coc-` for CSS classes |
-| Text domain | `cabinetry-online-connect` (declared, but strings are not wrapped for translation yet) |
-| Stored data | Option `coc_settings`; transients `coc_rl_<md5 of IP>`. No custom tables |
+| Text domain | `cabinetry-online-connect`. Wrap all user-facing text for translation |
+| Stored data | Options `coc_settings` and `coc_api_key` (encrypted); transients `coc_rl_*`, `coc_fc_*` and `coc_form_*`; user meta `coc_tour_seen`. No custom tables |
 | License | GPL-2.0-or-later |
 
 ## 3. Rules that must not be broken
 
-1. **Never print `CABINETRY_ONLINE_API_KEY`** in HTML, JavaScript, URLs, logs, emails or error messages. The vendor says API keys carry many privileges and must stay out of client-side code.
-2. **Never store the private key in the database.** It is read from `wp-config.php` only.
-3. **Keep both same-key guards.** `coc_sanitize()` refuses to save a login form key that equals the private key. `[cabinetry_login]` checks again when it renders.
+Work as a senior WordPress developer. Load the `wp-plugin-development` skill before writing code.
+
+### Keys and customer data
+
+1. **Never print the private API key** in HTML, JavaScript, REST responses, URLs, logs, emails or error messages. The browser gets only its status. The vendor says API keys carry many privileges and must stay out of client-side code.
+2. **Store the private API key in the database only when encrypted**, through `coc_store_api_key()`. Use encryption, not WordPress hashing: a hash cannot be reversed, and the vendor needs the original key on every call. See `docs/adr/0001-encrypt-api-key-in-database.md`.
+3. **Keep both same-key guards.** `coc_setting_errors()` refuses a save, from either field, that would make the login form key equal the private key. `[cabinetry_login]` checks again when it renders.
 4. **Never use Provence Brothers' subdomain or key.** Customers would be sent to another company's portal.
 5. **Passwords must not touch WordPress.** The login form posts from the browser directly to the portal. Do not route it through `admin-post.php`, log it or store it.
 6. **Do not send test registrations to the live API without the owner's approval.** They create real customer records and may send real emails.
-7. Sanitize input, escape output, and keep the nonce check on registration.
+
+### WordPress security
+
+7. **Request forgery:** verify a WordPress nonce on every request that changes something. Admin routes use `coc_rest_permission()`, which checks the `wp_rest` nonce. Registration checks `coc_register`.
+8. **Authorization:** a nonce does not prove permission. Pair it with `current_user_can( 'manage_options' )` on every admin action. Registration is public, so it has a nonce only.
+9. **Input:** read named fields, `wp_unslash()` them, then sanitize and validate. Reject an invalid key instead of altering it.
+10. **Output:** escape at the point of output with the function for that context, such as `esc_html()`, `esc_attr()` or `esc_url()`.
+11. **SQL injection:** use the options, transients and metadata APIs. Where custom SQL is unavoidable, pass every value through `$wpdb->prepare()`, and `$wpdb->esc_like()` for `LIKE`.
 
 ## 4. The two keys
 
@@ -43,21 +53,32 @@ The site owner needs their own Cabinetry.Online manufacturer account. The plugin
 |---|---|---|
 | Used for | Hidden `apikey` field in the login form | `X-GC-API-KEY` header on server-side API calls |
 | Visibility | Public, in the page source | Secret |
-| Stored in | `coc_settings['login_key']` | `CABINETRY_ONLINE_API_KEY` in `wp-config.php` |
+| Stored in | `coc_settings['login_key']` | `coc_api_key` option, encrypted. `CABINETRY_ONLINE_API_KEY` in `wp-config.php` takes priority |
 | Source | Ask Cabinetry.Online | Settings page in the manufacturer portal |
 
 **Unconfirmed:** whether the vendor issues a separate login form key. If both keys are the same, do not use the form. Leave the login form key empty and the shortcode shows a portal button instead.
 
+`coc_api_key_status()` returns:
+
+| Status | Meaning |
+|---|---|
+| `constant` | Set in `wp-config.php`. The settings page hides the key field |
+| `saved` | Stored and readable |
+| `unreadable` | Stored, but cannot be decrypted. Usually the salts changed. Enter it again |
+| `missing` | Not set |
+
+A key cannot be stored if `wp-config.php` has no unique `AUTH_KEY` and `AUTH_SALT`.
+
 ## 5. Installation
 
 1. Upload the plugin zip in Plugins > Add New > Upload Plugin, then activate it.
-2. For automatic account creation, add this to `wp-config.php` above the "stop editing" line:
+2. Open Settings > Cabinetry Online. A tour runs on the first visit, and **Take the tour** replays it.
+3. Fill in the required settings. For automatic account creation, also enter the private API key, save, then use **Test connection**. To keep the key out of the database, define it in `wp-config.php` above the "stop editing" line instead:
 
    ```php
    define( 'CABINETRY_ONLINE_API_KEY', 'your-key' );
    ```
 
-3. Fill in Settings > Cabinetry Online.
 4. Create a Login page containing `[cabinetry_login]`.
 5. Create a Register page containing `[cabinetry_register]`, and exclude it from page caching. A cached nonce expires, and the form then reports "expired".
 6. Point the site's Login menu item at the Login page.
@@ -69,9 +90,11 @@ The site owner needs their own Cabinetry.Online manufacturer account. The plugin
 | `subdomain` | string | `''` | Portal subdomain. A pasted full URL is reduced to the subdomain. Underscores are allowed |
 | `login_key` | string | `''` | Public login form key. Empty means a button is shown instead of a form |
 | `register_url` | URL | `''` | Target of "Create one here". Empty hides the link |
-| `auto_create` | 0 or 1 | `0` | 1 creates accounts through the API. Also needs the private key |
+| `auto_create` | 0 or 1 | `0` | 1 creates accounts through the API. Cannot be saved without a private key |
 | `label` | string | `''` | Optional customer label added to accounts created through the API |
-| `notify` | email | site admin email | Receives registrations. Falls back to the admin email if empty |
+| `notify` | email | site admin email | Receives registrations. Falls back to the admin email if invalid |
+
+Required: `subdomain` and `notify`, plus the private API key when `auto_create` is on. `coc_missing_settings()` is the single definition. A save with any invalid field changes nothing.
 
 ## 7. Shortcodes
 
@@ -87,21 +110,26 @@ Use each form once per page, because the field IDs are fixed.
 
 ## 8. Code map
 
-| Function or hook | Role |
+| File | Contents |
 |---|---|
-| `coc_settings()` | Returns settings merged with defaults |
-| `coc_api_key()` | Reads the private key constant |
-| `coc_portal_url( $path )` | Builds `https://{subdomain}.cabinetry.online/{path}`, or `''` if not set up |
-| `coc_sanitize( $in )` | Settings sanitizer, including the same-key guard |
-| `coc_settings_page()` | Admin screen; requires `manage_options` |
-| `coc_styles()` | Inline CSS, printed once per request |
-| `coc_admin_notice( $text )` | Setup notice shown to administrators only |
-| `coc_states()` | Australian state codes |
-| `coc_handle_register()` | Handles `admin_post_coc_register` and `admin_post_nopriv_coc_register` |
-| `coc_create_customer( $f, $label )` | Calls the API. Returns `''` on success or an error string |
-| `coc_finish( $status )` | 303 redirect back to the form with `?coc=<status>`, then exits |
+| `cabinetry-online-connect.php` | Header, constants, includes |
+| `includes/settings.php` | Defaults, sanitizing, validation, portal URL |
+| `includes/crypto.php` | Private API key encryption and status |
+| `includes/api.php` | Vendor calls. `coc_api_request()` adds the key and disables redirects, so the key is never forwarded |
+| `includes/rest.php` | `coc/v1` routes behind the settings page |
+| `includes/admin.php` | Settings screen and its assets |
+| `includes/shortcodes.php` | Shortcodes and front-end CSS |
+| `includes/registration.php` | Registration handler, limits, email, kept form values |
+| `src/` | Settings page and tour source. `build/` is generated and not committed |
+| `uninstall.php` | Deletes all stored data when the plugin is deleted |
 
-Constants: `COC_OPTION` is `coc_settings`. `COC_API_URL` is `https://cabinetry.online/api/admin/customers`.
+| Route (`coc/v1`) | Does |
+|---|---|
+| `GET /settings` | Returns settings and key status |
+| `POST /settings` | Validates and saves. An empty `api_key` keeps the current key |
+| `DELETE /api-key` | Removes the stored key |
+| `POST /test-connection` | Returns `valid`, `invalid` or `unknown`, never the vendor's response |
+| `POST /tour` | Marks the tour as seen for this user |
 
 ## 9. Login flow
 
@@ -126,6 +154,9 @@ The browser sends a POST to `https://{subdomain}.cabinetry.online/loginForm.php`
 5. The rate limit is applied: five valid submissions per IP per hour. Beyond that it returns `limit`.
 6. If `auto_create` is on and the private key exists, the API is called. Success returns `created`.
 7. Otherwise, or if the API call fails, the details are emailed to `notify` and it returns `received`. The email includes the API error, if any. The visitor does not see that error.
+8. If `wp_mail()` also reports failure, it returns `failed`.
+
+After `invalid`, `limit` or `failed`, the entered values are kept in a `coc_form_<token>` transient for up to 10 minutes and deleted when the form reads them. Saves are capped at 20 per IP per hour.
 
 Form fields: `coc_name`, `coc_email`, `coc_phone`, `coc_street`, `coc_suburb`, `coc_state`, `coc_postcode`. All are required.
 
@@ -136,12 +167,14 @@ Form fields: `coc_name`, `coc_email`, `coc_phone`, `coc_street`, `coc_suburb`, `
 | `invalid` | Complete every field correctly |
 | `expired` | Form expired, try again |
 | `limit` | Too many attempts |
+| `failed` | Details could not be sent, try again or call |
 
 ## 11. Vendor API
 
 - Base URL: `https://cabinetry.online/api/`
 - Authentication: `X-GC-API-KEY: <private key>`
 - Create a customer: `POST /api/admin/customers`
+- Test the key: `GET /api/product/edges?current_page=1&page_size=1`. It returns catalogue data, not customer data. An invalid key is documented as HTTP 401
 
 Request body sent by the plugin:
 
@@ -172,7 +205,7 @@ Request body sent by the plugin:
 }
 ```
 
-`customer_labels` is sent only when a label is set.
+`customer_labels` is sent only when a label is set. The vendor docs accept `state_code` in place of `state`.
 
 - Success: HTTP 200 with `"success": 1`
 - Failure: `"success": 0` with `error.messages` (array), or `error` as a string
@@ -202,24 +235,27 @@ Classes: `.coc-form`, `.coc-half`, `.coc-third`, `.coc-check`, `.coc-btn`, `.coc
 
 ## 13. Test status
 
-Tested on a local WordPress install (PHP 8.3, SQLite) with a **simulated** vendor API:
+Version 1.1.0 was tested in Chrome on WordPress 7.2 with PHP 8.3 and WordPress 6.6 with PHP 7.4, both on SQLite, with a **simulated** vendor API and simulated email:
 
-- login form output and field names
-- private key absent from the login page source
-- same-key guard falls back to the button
-- successful registration and API payload
-- invalid postcode, bad nonce, honeypot and rate limit
-- API failure falls back to email
-- manual approval mode
-- desktop appearance of both forms
+- zip installs and activates on a clean site, with no plugin notices under `WP_DEBUG`
+- settings page: tour opens once and replays, inline errors, saving, mobile width
+- private key: encrypted in the database, absent from REST responses, page source and logs
+- unreadable key after changed salts or tampering; `wp-config.php` constant takes priority; storing refused without unique salts
+- admin routes refused without a nonce, and for an editor with a valid nonce
+- both same-key guards
+- connection test: accepted, rejected, server error and timeout
+- registration: every status in section 10, payload, email fallback, honeypot, rate limit, kept values
+- uninstall removes all stored data
+
+There is no automated test suite in the repository.
 
 **Not tested:**
 
-- a real login or a real API call
+- a real login, a real API call or real email delivery
 - the live portal's response to a failed login
-- mobile layout
-- the settings screen in a browser
-- page builders, caching plugins, multisite, or PHP versions below 8.3
+- mobile layout of the front-end forms
+- MySQL, multisite, external object caches, page builders or caching plugins
+- right-to-left layout and translations
 
 `loginForm.php` was observed on the Provence Brothers site. It was not found in the vendor's API docs, so ask the vendor to confirm it for the account in use.
 
@@ -227,26 +263,23 @@ Tested on a local WordPress install (PHP 8.3, SQLite) with a **simulated** vendo
 
 - **Australia only.** States, the 4-digit postcode rule and `country_code` are hard-coded. To change this, update `coc_states()`, the postcode checks in the form and handler, and the address in `coc_create_customer()`.
 - **Proxies and CDNs.** The rate limit uses `REMOTE_ADDR`. Behind a proxy, all visitors may share one IP and one limit. Restore the real IP at server level. Do not trust `X-Forwarded-For` blindly.
-- **Email delivery is not checked.** The `wp_mail()` result is ignored and registrations are not stored, so a failed email loses the lead. Use a working SMTP setup.
+- **Email delivery is not confirmed.** The plugin catches a `wp_mail()` failure, but success only means the site handed the email over. Registrations are not stored. Use a working SMTP setup.
 - **No CAPTCHA.** Spam protection is the honeypot, nonce and rate limit.
-- **Form values are lost** after a validation error.
-- **No uninstall cleanup.** `coc_settings` stays in the database after the plugin is deleted.
+- **Form values are lost** after an `expired` result, because unverified requests are not stored.
+- **Transients in an external object cache** are not deleted on uninstall. They expire within an hour.
 - **No single sign-on.** The vendor's changelog mentions JWT SSO, but no public documentation was found.
 
 ## 15. Checks after a change
 
-1. Run `php -l cabinetry-online-connect.php`.
-2. View the source of the Login and Register pages and confirm the private key is absent.
-3. Set the login form key to the private key and confirm it is refused.
-4. Submit a valid registration, an invalid one and one with an altered nonce.
-5. Force an API failure and confirm the email arrives.
-6. Mock the API with the `pre_http_request` filter. Do not use the live endpoint for routine tests.
+1. Run `php -l` on each changed PHP file, then `npm run lint:js`, `npm run lint:css` and `npm run build`.
+2. View the source of the settings, Login and Register pages and confirm the private key is absent.
+3. Set the login form key to the private key, then the private key to the login form key. Confirm both are refused.
+4. Call each admin route without a nonce, and as an editor. Confirm all are refused.
+5. Submit a valid registration, an invalid one and one with an altered nonce.
+6. Force an API failure and confirm the email arrives.
+7. Mock the API with the `pre_http_request` filter. Do not use the live endpoint for routine tests.
 
-Build the zip from the parent folder:
-
-```bash
-zip -r cabinetry-online-connect.zip cabinetry-online-connect
-```
+Build the zip with `npm run build && npm run plugin-zip`.
 
 ## 16. Go-live checklist
 
@@ -255,6 +288,7 @@ zip -r cabinetry-online-connect.zip cabinetry-online-connect
 - [ ] Vendor confirmed the login form key is separate from the private API key
 - [ ] Site runs on HTTPS
 - [ ] Register page excluded from caching
+- [ ] **Test connection** succeeds with the real private API key, if `auto_create` is on
 - [ ] Test email received at the `notify` address
 - [ ] Real login tested with a customer account
 - [ ] Password reset link opens the correct portal
