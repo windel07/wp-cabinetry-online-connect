@@ -1,0 +1,89 @@
+.coc-settings {
+	max-width: 760px;
+	margin-top: 16px;
+
+	.coc-intro {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 16px;
+
+		p {
+			flex: 1 1 320px;
+			margin: 0;
+			font-size: 14px;
+		}
+	}
+
+	.components-notice {
+		margin: 0 0 16px;
+	}
+
+	.coc-card {
+		margin-bottom: 16px;
+
+		h2 {
+			margin: 0;
+			font-size: 15px;
+		}
+	}
+
+	.coc-field + .coc-field {
+		margin-top: 24px;
+	}
+
+	.coc-error {
+		display: block;
+		margin-bottom: 4px;
+		color: #b32d2e;
+	}
+
+	[aria-invalid="true"] {
+		border-color: #b32d2e;
+	}
+
+	.coc-key-status {
+		margin-top: 0;
+
+		&.is-unreadable {
+			color: #b32d2e;
+		}
+	}
+
+	.coc-actions {
+		margin-top: 16px;
+	}
+
+	.coc-hint {
+		color: #757575;
+		font-size: 12px;
+	}
+
+	.coc-save {
+		margin: 24px 0;
+	}
+}
+
+.coc-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.coc-shortcodes {
+	margin: 0;
+
+	li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 12px;
+		margin-bottom: 12px;
+	}
+
+	span {
+		flex: 1 1 260px;
+	}
+}

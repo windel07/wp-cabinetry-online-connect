@@ -1,0 +1,24 @@
+{
+  "name": "cabinetry-online-connect",
+  "version": "1.1.0",
+  "description": "Connects a WordPress site to a Cabinetry.Online portal.",
+  "license": "GPL-2.0-or-later",
+  "private": true,
+  "files": [
+    "cabinetry-online-connect.php",
+    "uninstall.php",
+    "includes",
+    "build"
+  ],
+  "scripts": {
+    "build": "wp-scripts build",
+    "start": "wp-scripts start",
+    "lint:js": "wp-scripts lint-js src",
+    "lint:css": "wp-scripts lint-style \"src/**/*.scss\"",
+    "plugin-zip": "wp-scripts plugin-zip"
+  },
+  "devDependencies": {
+    "@wordpress/scripts": "^38.0.1",
+    "driver.js": "^1.14.0"
+  }
+}
